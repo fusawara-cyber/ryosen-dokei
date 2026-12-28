@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<title>稜線時計</title>
+<meta name="description" content="六甲山の稜線と、今の太陽と月が見える、黒い置き時計。">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="稜線時計"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#000000">
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{height:100%;margin:0;background:#000;overflow:hidden;overscroll-behavior:none}
+body{font:17px/1.5 "Hiragino Maru Gothic ProN",-apple-system,"Hiragino Sans","Yu Gothic UI",sans-serif;color:#cfd8e2;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+#c{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
+#m{position:fixed;inset:0;background:#000;overflow-y:auto;display:flex;padding:max(18px,env(safe-area-inset-top)) max(22px,env(safe-area-inset-right)) max(18px,env(safe-area-inset-bottom)) max(22px,env(safe-area-inset-left))}
+#m>div{margin:auto;width:100%;max-width:520px;display:grid;gap:16px}
+fieldset{border:0;margin:0;padding:0;min-width:0}legend{padding:0;margin-bottom:7px;font-size:15px;color:#93a0ad}
+.r{display:flex;gap:8px}
+button{flex:1;font:inherit;color:#e6edf4;background:none;border:1px solid #46525e;border-radius:10px;min-height:48px;padding:4px 8px;touch-action:manipulation;cursor:pointer}
+button[aria-pressed=true]{border-color:#ff5622;color:#ff8a62}
+button:disabled{opacity:.4}
+:focus-visible{outline:2px solid #ff5622;outline-offset:3px}
+#m p{margin:0;font-size:14px;color:#93a0ad}
+</style></head><body>
+<canvas id="c" role="img" aria-label="時計"></canvas>
+<i id="sa" style="position:fixed;visibility:hidden;padding:env(safe-area-inset-top) 0 0 env(safe-area-inset-left)"></i>
+<div id="m" hidden><div>
+<fieldset><legend>集中タイマー</legend><div class="r"><button data-t="25">25分</button><button data-t="50">50分</button><button data-t="0" id="stop">止める</button></div></fieldset>
+<fieldset><legend>明るさ</legend><div class="r" id="br"><button data-b="0.55">暗め</button><button data-b="0.8">ふつう</button><button data-b="1">明るめ</button></div></fieldset>
+<fieldset><legend>数字の太さ</legend><div class="r" id="wt"><button data-w="200">細め</button><button data-w="300">ふつう</button><button data-w="500">太め</button></div></fieldset>
+<fieldset><legend>左上の画像（このiPhoneの中だけに保存）</legend><div class="r"><button id="pick">画像を選ぶ</button><button id="nopic">文字にもどす</button></div><input id="f" type="file" accept="image/*" hidden></fieldset>
+<button id="day">太陽と月の1日を見る（14秒）</button>
+<button id="x">時計にもどる</button>
+<p id="wl"></p>
+<p>海から六甲山を見た向きなので、右が東、左が西です。山の高さは、横向きで4倍、縦向きで7倍に強調しています。太陽と月は、神戸での今の高さと方角です。線は通ってきた道、点々はこれから通る道です。4時間さわらないと、画面を消します。</p>
+<p>地形：国土地理院の標高データを加工して作成</p>
+</div></div>
+<script>
+'use strict';
+const $=s=>document.querySelector(s),cv=$('#c'),g=cv.getContext('2d');
+const LAT=34.70,LON=135.195,L0=135.05,L1=135.37,N=560,KM=111.32*Math.cos(LAT*Math.PI/180);
+const PEAK=[['旗振山',135.0985],['摩耶山',135.2045],['六甲山',135.2637]];
+const now=()=>window.__now?new Date(window.__now):new Date();
+const store={get(k){try{return JSON.parse(localStorage.getItem('ryosen-'+k))}catch(e){return null}},set(k,v){try{localStorage.setItem('ryosen-'+k,JSON.stringify(v))}catch(e){}}};
+
+/* ---- 稜線（国土地理院の標高タイルから計算した、東西560か所の高さ。単位m） ---- */
+const R={f:[89,91,91,91,93,97,102,103,101,102,104,105,105,110,110,110,112,112,113,115,116,121,127,131,144,156,154,157,160,153,140,137,135,132,120,114,119,120,121,121,120,121,125,121,127,129,128,121,120,121,120,121,121,125,131,131,129,133,132,135,138,142,144,147,151,155,159,162,173,186,190,190,191,198,204,215,231,240,246,246,243,240,221,208,200,226,231,222,204,196,200,201,201,202,209,228,238,233,241,259,276,299,309,293,274,270,257,222,224,228,230,230,234,245,248,250,262,271,290,292,292,301,303,312,317,333,342,343,347,351,357,363,363,367,382,382,378,387,395,384,349,340,341,329,323,328,330,330,332,334,336,344,360,361,362,373,375,371,361,355,351,356,350,329,341,346,346,349,354,355,375,382,409,403,407,419,407,414,428,449,454,437,441,437,406,393,392,390,384,382,374,380,382,389,389,390,415,434,435,451,453,452,466,479,483,469,478,473,467,461,457,443,434,436,439,442,446,449,450,450,450,460,456,464,456,461,471,476,479,481,478,477,482,490,494,502,513,519,538,547,557,591,613,618,626,639,640,646,651,650,636,638,638,618,615,614,628,651,654,643,647,650,649,660,660,662,667,676,686,698,708,709,689,692,690,703,704,702,718,720,712,724,730,744,761,766,772,785,792,800,800,796,792,792,790,783,780,778,768,763,766,772,772,771,770,767,775,776,778,781,789,802,803,801,794,791,790,794,800,814,817,809,809,811,813,815,824,830,823,831,833,860,872,877,881,870,866,873,878,881,884,877,875,881,880,885,891,895,898,868,868,871,872,866,865,865,888,871,865,873,879,867,843,846,856,861,868,875,880,888,883,900,895,928,925,919,901,878,880,870,894,891,876,863,858,863,870,870,855,833,824,808,809,799,808,779,772,772,772,785,787,761,741,741,738,731,722,712,717,714,716,712,694,716,719,719,719,720,706,700,693,676,675,668,676,683,682,661,652,659,665,679,676,655,646,651,629,614,607,601,600,594,571,553,543,523,540,537,556,553,563,566,554,550,529,540,548,551,534,524,505,504,513,522,511,512,519,502,493,509,485,482,472,475,482,487,473,470,463,448,435,410,382,372,362,354,339,315,307,303,276,242,221,209,204,203,201,202,198,193,178,165,161,171,172,164,148,140,140,138,140,137,133,129,126,122,117,110,96,81,79,82,77,75,72,65,64,68,73,73,72,75,78,76,76,76,74,70,67,66,59,57,55,54,53,52,51,51,50,50,50,50,50,50,50,50,50,51,51,51],b:[194,193,193,199,197,200,199,202,202,202,200,194,198,196,201,192,198,200,200,200,200,209,209,210,201,206,210,214,223,225,216,222,220,213,221,229,247,253,255,260,263,269,264,263,270,270,271,278,283,300,313,317,319,322,330,331,327,330,333,332,332,323,329,333,342,343,339,326,317,327,352,333,327,341,358,359,394,409,420,440,450,455,454,461,460,454,477,480,487,496,508,490,459,469,479,483,492,507,516,518,509,516,523,531,507,500,512,536,548,557,553,546,538,531,531,529,530,538,561,580,581,563,526,504,492,492,500,491,493,500,517,515,502,516,493,490,497,485,482,486,491,487,472,473,479,481,487,484,477,489,485,500,536,549,542,562,566,593,591,591,587,574,563,560,546,551,532,526,530,527,512,507,499,514,516,512,512,510,507,514,516,537,549,562,567,556,557,562,569,568,543,554,560,558,540,537,526,521,521,520,515,520,544,547,541,519,524,533,547,562,555,530,527,531,529,521,515,518,527,532,530,513,512,506,496,503,516,511,503,496,489,484,467,461,462,452,459,458,470,470,470,481,510,513,522,519,513,503,502,500,496,508,512,532,528,523,530,522,527,528,521,514,508,497,501,490,475,489,490,489,484,482,480,479,480,480,480,467,452,452,474,481,470,447,460,446,425,420,417,406,399,398,395,392,390,371,400,410,427,411,408,400,385,386,411,439,431,423,440,438,462,471,482,502,491,479,459,440,428,435,429,435,460,455,444,429,431,418,421,401,372,375,372,365,365,362,358,348,337,345,351,338,332,336,338,336,317,313,317,315,310,311,312,328,333,365,374,372,356,350,348,354,361,361,395,410,411,412,416,423,443,467,473,501,517,522,524,522,515,521,529,522,502,492,495,494,488,485,483,518,526,525,506,490,478,472,484,501,506,512,514,499,493,488,463,464,489,478,478,464,443,437,418,418,410,400,403,401,402,408,408,401,417,410,409,402,401,422,429,440,430,420,412,400,374,350,339,333,331,331,367,363,345,330,330,325,326,338,369,370,367,373,370,359,343,345,354,360,356,353,344,323,313,308,297,293,300,301,312,324,340,342,348,348,359,385,401,406,420,443,456,474,499,503,493,492,493,503,513,522,531,535,541,550,544,543,528,514,512,509,503,502,499,488,482,473,465,459,440,436,434,429,408,390,384,377,373,371,369,385,392,415,438,440,432,427,422,427,442,450,449,450,456,474,455,445,435,432,433,443,455,459,455,452,449,442,443,441,439,424,417,401,410,412,418,420,405,403,411,413]};
+
+/* ---- 太陽と月（天文の略算式） ---- */
+const D=Math.PI/180,OB=23.4397*D,days=t=>t/864e5+2440587.5-2451545;
+function hor(d,ra,dec){const H=(280.16+360.9856235*d)*D+LON*D-ra,p=LAT*D;
+  return{alt:Math.asin(Math.sin(p)*Math.sin(dec)+Math.cos(p)*Math.cos(dec)*Math.cos(H)),az:Math.PI+Math.atan2(Math.sin(H),Math.cos(H)*Math.sin(p)-Math.tan(dec)*Math.cos(p)),H}}
+const eq=(l,b)=>[Math.atan2(Math.sin(l)*Math.cos(OB)-Math.tan(b)*Math.sin(OB),Math.cos(l)),Math.asin(Math.sin(b)*Math.cos(OB)+Math.cos(b)*Math.sin(OB)*Math.sin(l))];
+function sunL(d){const M=(357.5291+.98560028*d)*D;return M+(1.9148*Math.sin(M)+.02*Math.sin(2*M)+.0003*Math.sin(3*M)+102.9372+180)*D}
+const sun=t=>{const d=days(t);return hor(d,...eq(sunL(d),0))};
+function moon(t){const d=days(t),L=(218.316+13.176396*d)*D,M=(134.963+13.064993*d)*D,F=(93.272+13.22935*d)*D,E=(297.850+12.190749*d)*D,Ms=(357.5291+.98560028*d)*D;
+  const l=L+(6.289*Math.sin(M)+1.274*Math.sin(2*E-M)+.658*Math.sin(2*E)-.186*Math.sin(Ms))*D,b=5.128*Math.sin(F)*D,p=hor(d,...eq(l,b));
+  p.alt-=.95*D*Math.cos(p.alt);p.ph=(((l-sunL(d))/(2*Math.PI))%1+1)%1;return p}
+let rs={};
+function riseSet(t){const a=new Date(t);a.setHours(0,0,0,0);const k=+a;if(rs.k===k)return rs;rs={k};let p=null;
+  for(let m=0;m<=1440;m++){const s=sun(k+m*6e4),h=s.alt+.833*D;if(p!==null){if(p<0&&h>=0)rs.up=k+m*6e4;if(p>=0&&h<0)rs.dn=k+m*6e4}p=h}return rs}
+
+// 空に出てから沈むまでの道すじ（沈んでいるときは、次に出る分）
+const ARC={};
+function arc(n,f,t){const c=ARC[n];if(c&&t>=c.from&&t<=c.b)return c;const S=3e5,z=-.6*D,up=f(t).alt>z;let a=t,b,k=0;
+  if(up)while(f(a-S).alt>z&&k++<290)a-=S;else while(f(a).alt<=z&&k++<310)a+=S;
+  const pts=[];for(b=a,k=0;k++<290;b+=S){const q=f(b);if(q.alt<=z&&b>a)break;q.t=b;pts.push(q)}
+  const cut=(lo,hi,rise)=>{for(let i=0;i<14;i++){const m=(lo+hi)/2;(f(m).alt>z)===rise?hi=m:lo=m}return hi};
+  return ARC[n]={from:up?a:t,a:cut(a-S,a,true),b:cut(b-S,b,false),pts}}
+
+/* ---- 絵 ---- */
+const SUN=[255,86,34],MOON=[214,240,62];
+let ofs=0,play=0,scrub=false,back=0; // 時刻をずらして見る
+const mix=(a,b,k)=>a.map((v,i)=>v+(b[i]-v)*Math.max(0,Math.min(1,k)));
+const tone=s=>mix(MOON,SUN,(s.alt/D+6)/5); // 昼は太陽の色、夜は月の色
+/* ---- 丸い数字（高さ1、幅.56の線で描く） ---- */
+const P=(c,a)=>{const h=Math.PI/180;for(const q of a){const[k,...v]=q;if(k==='m')c.moveTo(...v);else if(k==='l')c.lineTo(...v);else if(k==='c')c.bezierCurveTo(...v);else if(k==='a')c.arc(v[0],v[1],v[2],v[3]*h,v[4]*h,!!v[5]);else c.closePath()}};
+const NUM=[[['m',0,.28],['a',.28,.28,.28,180,360],['l',.56,.72],['a',.28,.72,.28,0,180],['z']],[['m',.1,.2],['l',.34,0],['l',.34,1]],[['m',.01,.24],['a',.28,.28,.28,190,372],['c',.5,.52,.2,.76,0,1],['l',.56,1]],
+[['m',.05,.13],['a',.28,.25,.25,208,450],['a',.28,.75,.25,-90,-90],['a',.28,.735,.265,-90,152]],[['m',.42,1],['l',.42,0],['l',0,.7],['l',.56,.7]],[['m',.51,0],['l',.11,0],['l',.05,.47],['a',.27,.69,.31,-137,143]],
+[['m',.42,0],['c',.2,.16,-.01,.42,-.01,.71],['a',.28,.71,.29,180,540]],[['m',0,0],['l',.56,0],['l',.18,1]],[['m',.28,.47],['a',.28,.235,.235,90,450],['m',.28,.47],['a',.28,.735,.265,-90,270]],
+[['m',.14,1],['c',.36,.84,.57,.58,.57,.29],['a',.28,.29,.29,0,360]]];
+function digits(t,cx,y,cap){const lw=cap*({200:.085,300:.135,500:.18}[wt]||.135),h=cap-lw,dw=.56*h+lw,gap=cap*.17,cw=lw*1.25,ws=[...t].map(k=>k===':'?cw:dw);let x=cx-(ws.reduce((a,b)=>a+b,0)+gap*(t.length-1))/2;
+  g.lineCap=g.lineJoin='round';g.lineWidth=lw;[...t].forEach((k,i)=>{if(k===':')for(const f of[.3,.72]){g.beginPath();g.arc(x+cw/2,y-cap+cap*f,cw/2,0,7);g.fill()}
+    else{g.save();g.translate(x+lw/2,y-cap+lw/2);g.scale(h,h);g.beginPath();P(g,NUM[+k]);g.restore();g.stroke()}x+=ws[i]+gap});g.lineCap='butt'}
+let bright=store.get('b')||.8,info=0,timer=store.get('timer'),flash=0,off=false,last=Date.now(),msg='';
+let logo=null;function setLogo(u){if(!u){logo=null;return}const i=new Image();i.onload=()=>{logo=i;if($('#m').hidden)draw()};i.src=u}
+let wt=store.get('w')||300,insT=0,insL=0;
+const inset=()=>{const q=getComputedStyle($('#sa'));insT=parseFloat(q.paddingTop)||0;insL=parseFloat(q.paddingLeft)||0};
+const col=(c,a)=>`rgba(${c.map(v=>Math.round(v)).join()},${a})`,hm=t=>{const d=new Date(t);return d.getHours()+':'+String(d.getMinutes()).padStart(2,'0')};
+const SH=[[0,0],[7,-5],[-6,4],[10,6],[-10,-7],[3,9],[-4,-10],[11,-2],[-11,3],[5,5]];
+function draw(){
+  const W=innerWidth,H=innerHeight,q=Math.min(devicePixelRatio||1,3);
+  if(cv.width!==Math.round(W*q)||cv.height!==Math.round(H*q)){cv.width=Math.round(W*q);cv.height=Math.round(H*q)}
+  g.setTransform(1,0,0,1,0,0);g.fillStyle='#000';g.fillRect(0,0,cv.width,cv.height);if(off)return;
+  const real=+now(),t=real+ofs,view=ofs!==0||play>0||scrub,on=view||info>Date.now(),B=on?1:bright,land=W>H,[sx,sy]=SH[Math.floor(real/18e4)%SH.length];g.setTransform(q,0,0,q,sx*q,sy*q);
+  const s=sun(t),mo=moon(t),c=tone(s),RS=riseSet(t);
+  const rw=land?Math.min(W-90,1300):Math.min(W*1.24,900),x0=land?(W-rw)/2:W/2-rw*.535,base=Math.round(H*(land?.53:.4)),ky=rw/((L1-L0)*KM)*(land?4:7)/1000,vw=land?rw:Math.min(W-24,rw);
+  const X=i=>x0+rw*i/(N-1),sky=Math.min(base-(land?26:84),vw*(land?.5:.66)),pos=p=>[W/2+vw*(land?.48:.45)*Math.cos(p.alt)*Math.sin(p.az),base-sky*Math.sin(p.alt)];
+  const path=a=>{g.beginPath();a.forEach((h,i)=>i?g.lineTo(X(i),base-h*ky):g.moveTo(X(i),base-h*ky))};
+  const under=a=>{path(a);g.lineTo(X(N-1),base+40);g.lineTo(X(0),base+40);g.closePath();g.fillStyle='#000';g.fill()};
+  g.lineJoin='round';
+  // 奥の山
+  under(R.b);let L=g.createLinearGradient(x0,0,x0+rw,0);const pa=Math.max(0,(0-x0)/rw),pb=Math.min(1,(W-x0)/rw),fd=(pb-pa)*(land?.09:.13);[[pa,0],[pa+fd,.26],[pb-fd,.26],[pb,0]].forEach(([p,a])=>L.addColorStop(p,col(c,a*B)));path(R.b);g.strokeStyle=L;g.lineWidth=.8;if(Math.max(...R.b)>0)g.stroke();
+  // 六甲の稜線：太陽（夜は月）の下がいちばん明るい
+  under(R.f);const lit=s.alt>0?pos(s)[0]:mo.alt>0?pos(mo)[0]:W/2,lp=Math.max(.06,Math.min(.94,(lit-x0)/rw));
+  const line=k=>{const G=g.createLinearGradient(x0,0,x0+rw,0);for(let i=0;i<=40;i++){const p=i/40,e=Math.max(0,Math.min(1,(p-pa)/fd,(pb-p)/fd));G.addColorStop(p,col(c,e*k*B*(.5+.5*Math.exp(-Math.pow((p-lp)/.24,2)))))}return G};
+  let left=null;if(timer){left=(timer.end-Date.now())/(timer.min*6e4);if(left<=0){timer=null;store.set('timer',null);flash=Date.now()+12e3;left=null}}
+  const wd=land?1.7:1.6;
+  if(left===null){path(R.f);g.strokeStyle=line(1);g.lineWidth=flash>Date.now()?4:wd;g.stroke()}
+  else{const v0=Math.max(x0,0),v1=Math.min(x0+rw,W),tx=v0+(v1-v0)*(1-left);path(R.f);g.strokeStyle=line(.2);g.lineWidth=1;g.stroke();g.save();g.beginPath();g.rect(tx,0,W-tx+2,H);g.clip();path(R.f);g.strokeStyle=line(1);g.lineWidth=wd+.4;g.stroke();g.restore();
+    const e=tx,i=Math.max(0,Math.min(N-1,Math.round((tx-x0)/rw*(N-1))));g.fillStyle=col(c,B);g.beginPath();g.arc(e,base-R.f[i]*ky,2.6,0,7);g.fill()}
+  // 太陽と月の道すじ：通ってきた所は線、これから通る所は点
+  const trail=(a,cl,up,now)=>{if(!up&&!on)return;const k=B*(on?1:.75),past=a.pts.filter(p=>p.t<=t);
+    if(up&&past.length){g.beginPath();past.forEach((p,i)=>{const q=pos(p);i?g.lineTo(...q):g.moveTo(...q)});g.lineTo(...pos(now));g.strokeStyle=col(cl,.5*k);g.lineWidth=1.1;g.stroke()}
+    g.fillStyle=col(cl,.6*k);a.pts.forEach((p,i)=>{if(p.t>t&&i%2===0){const[x,y]=pos(p);g.fillRect(x-.6,y-.6,1.2,1.2)}})};
+  const AS=arc('s',sun,t),AM_=arc('m',moon,t),su=s.alt>-.6*D,mu=mo.alt>-.6*D;
+  trail(AM_,MOON,mu,mo);trail(AS,SUN,su,s);
+  const halo=(x,y,r,c1,a)=>{const G=g.createRadialGradient(x,y,r*.8,x,y,r*3.6);G.addColorStop(0,col(c1,a*B));G.addColorStop(1,col(c1,0));g.fillStyle=G;g.beginPath();g.arc(x,y,r*3.6,0,7);g.fill()};
+  if(mu){const[x,y]=pos(mo),r=land?7:8.5,dy=s.alt>0?.65:1;halo(x,y,r,MOON,.2*dy);g.globalAlpha=Math.min(1,B*dy+.08);moonShape(x,y,r,mo.ph);g.globalAlpha=1}
+  if(su){const[x,y]=pos(s),r=land?7:8.5;halo(x,y,r,SUN,.42);g.fillStyle=col(SUN,Math.min(1,B+.12));g.beginPath();g.arc(x,y,r,0,7);g.fill()}
+  // 左上の文字
+  g.font='600 12px "Hiragino Maru Gothic ProN",sans-serif';g.textAlign='left';g.fillStyle=col(c,.62*B);try{g.letterSpacing='2px'}catch(e){}
+  {const lx=land?Math.max(24,insL+8):26,ly=land?30:Math.max(34,insT+22);if(logo){g.globalAlpha=B;const k=Math.min(26/logo.height,120/logo.width);g.drawImage(logo,lx,ly-12,logo.width*k,logo.height*k);g.globalAlpha=1}else{g.fillText('KOBE',lx,ly);g.fillStyle=col(c,.55*B);g.fillText('34.7°N 135.2°E',lx,ly+17)}}try{g.letterSpacing='0px'}catch(e){}
+  // 数字
+  const d=new Date(t),h=String(d.getHours()),mi=String(d.getMinutes()).padStart(2,'0'),fs=land?Math.min(H*.355,230):Math.min(W*.56,H*.235,330),y1=base+H*.045+fs*.72,yt=land?base+H*.045+fs*.74:y1+fs*.72+H*.032;
+  g.textBaseline='alphabetic';g.fillStyle=g.strokeStyle=col(c,(s.alt>0?.96:.8)*B);
+  if(land)digits(h+':'+mi,W/2,yt,fs*.72);else{digits(h.padStart(2,'0'),W/2,y1,fs*.72);digits(mi,W/2,yt,fs*.72)}
+  const G0=c,row=(a,y,al)=>{g.font='400 15px "Hiragino Maru Gothic ProN","BIZ UDPGothic",sans-serif';g.textAlign='left';const w=a.map(p=>g.measureText(p[0]).width),gap=16;let x=W/2-(w.reduce((m,v)=>m+v,0)+gap*(a.length-1))/2;a.forEach((p,i)=>{g.fillStyle=col(p[1],al);g.fillText(p[0],x,y);x+=w[i]+gap})};
+  if(on){
+    const da=[`${d.getMonth()+1}月${d.getDate()}日（${'日月火水木金土'[d.getDay()]}）`,G0],sr=[[`日の出 ${hm(RS.up)}`,SUN],[`日の入り ${hm(RS.dn)}`,SUN]],mr=[[`月の出 ${hm(AM_.a)}`,MOON],[`月の入り ${hm(AM_.b)}`,MOON]],
+      hint=[[view?`動かして見ています（今は ${hm(real)}）`:msg||'横になぞると、太陽と月が動く・長押しでメニュー',G0]];
+    if(land){row([da,...sr,...mr],yt+30,1);row(hint,yt+54,.75)}else{row([da],yt+34,1);row(sr,yt+57,1);row(mr,yt+80,1);row(hint,yt+104,.75)}
+    if(!view)for(const[n,lo]of PEAK){const i=Math.round((lo-L0)/(L1-L0)*(N-1));let a=i;for(let j=i-4;j<=i+4;j++)if(R.f[j]>R.f[a])a=j;
+      if(!land&&n==='旗振山')continue;g.save();g.lineJoin='round';g.font='400 12px "Hiragino Maru Gothic ProN","BIZ UDPGothic",sans-serif';g.textAlign='center';g.strokeStyle='#000';g.lineWidth=4;const y=base-R.f[a]*ky-9;g.strokeText(n,X(a),y);g.fillStyle=col(mix(c,G0,.5),.9);g.fillText(n,X(a),y);g.restore()}}
+  else if(left!==null)row([[`あと ${Math.ceil((timer.end-Date.now())/6e4)}分`,c]],yt+(land?30:36),.9*B);
+  else if(flash>Date.now())row([['時間です',c]],yt+(land?30:36),B);
+  cv.setAttribute('aria-label',`${h}時${+mi}分`)}
+function moonShape(x,y,r,p){ // 見上げたときの形。満ちていくときは右が光る
+  g.save();g.translate(x,y);if(p>.5){g.scale(-1,1);p=1-p}const k=Math.cos(2*Math.PI*p);
+  g.fillStyle='#23280c';g.beginPath();g.arc(0,0,r,0,7);g.fill();g.fillStyle=col(MOON,1);g.beginPath();g.arc(0,0,r,-Math.PI/2,Math.PI/2);g.ellipse(0,0,Math.abs(k)*r,r,0,Math.PI/2,-Math.PI/2,k>0);g.fill();g.restore()}
+
+/* ---- 描き直しは1分に1回（タイマー中は10秒に1回） ---- */
+let tick=0;
+function next(){clearTimeout(tick);if(document.hidden||off||play||scrub||ofs)return;const n=Date.now();let w=6e4-n%6e4+30;if(timer)w=Math.min(w,1e4,Math.max(50,timer.end-n+20));if(info>n)w=Math.min(w,info-n+20);if(flash>n)w=Math.min(w,flash-n+20);
+  tick=setTimeout(()=>{if(Date.now()-last>4*36e5&&!timer){sleep();return}draw();next()},w)}
+const go=()=>{draw();next()};
+
+/* ---- 画面を消さない ---- */
+let lock=null,why='';
+async function keep(){if(off||document.hidden||lock)return;
+  if(!('wakeLock'in navigator)){why='no';say();return}
+  try{const k=await navigator.wakeLock.request('screen');if(off||document.hidden){k.release();return}lock=k;why='';k.addEventListener('release',()=>{if(lock===k)lock=null;say()})}catch(e){why='ng'}say()}
+function say(){const ok=!!lock;msg=ok||!why?'':'画面が消えるときは、設定の自動ロックを「なし」に';$('#wl').textContent=ok?'画面は、つけたままになっています。':'画面をつけたままにできていません。iPhoneの「設定」→「画面表示と明るさ」→「自動ロック」を「なし」にしてください。'}
+function sleep(){off=true;clearTimeout(tick);if(lock){const k=lock;lock=null;k.release()}draw()}
+
+/* ---- 太陽と月を動かして見る ---- */
+let raf=0;
+const redraw=()=>{if(!raf)raf=requestAnimationFrame(()=>{raf=0;draw()})};
+function home(){clearTimeout(back);play=0;scrub=false;ofs=0;info=0;go()}
+function run(){clearTimeout(back);clearTimeout(tick);const st=performance.now(),me=play=st||1;let lastF=0;(function f(n){if(play!==me)return;const k=(n-st)/14000;if(k>=1){home();return}if(n-lastF>30){lastF=n;ofs=Math.max(1,k*864e5);draw()}requestAnimationFrame(f)})(st)}
+
+/* ---- さわる ---- */
+let hold=0,was=false,px=0,py=0,o0=0,down=false;
+const menu=o=>{if(o){down=false;clearTimeout(back);play=0;scrub=false;ofs=0}$('#m').hidden=!o;if(o){$('#stop').disabled=!timer;marks();say();$('#x').focus({preventScroll:true})}else go()};
+const marks=()=>{document.querySelectorAll('#wt button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.w===wt));document.querySelectorAll('#br button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.b===bright))};
+cv.addEventListener('pointerdown',e=>{last=Date.now();px=e.clientX;py=e.clientY;was=off;down=true;if(off){off=false;keep();go();return}if(play){home();was=true;keep();return}keep();clearTimeout(back);o0=ofs;try{cv.setPointerCapture(e.pointerId)}catch(_){}clearTimeout(hold);hold=setTimeout(()=>{hold=0;menu(true)},550)});
+cv.addEventListener('pointermove',e=>{if(scrub){last=Date.now();ofs=Math.max(-1296e5,Math.min(1296e5,o0-(e.clientX-px)/innerWidth*576e5));redraw();return}if(down&&!was&&Math.abs(e.clientX-px)>14&&Math.abs(e.clientX-px)>Math.abs(e.clientY-py)){clearTimeout(hold);hold=0;scrub=true;px=e.clientX;clearTimeout(tick);return}if(hold&&Math.hypot(e.clientX-px,e.clientY-py)>14){clearTimeout(hold);hold=0}});
+const up=()=>{down=false;if(scrub){scrub=false;back=setTimeout(home,4000);redraw();return true}if(ofs&&!play&&!was){clearTimeout(hold);hold=0;home();return true}};
+cv.addEventListener('pointerup',()=>{if(up()||!hold||was)return;clearTimeout(hold);hold=0;flash=0;info=info>Date.now()?0:Date.now()+7000;go()});
+cv.addEventListener('pointercancel',()=>{up();clearTimeout(hold);hold=0});
+addEventListener('contextmenu',e=>e.preventDefault());
+addEventListener('keydown',e=>{if(e.key==='Escape')menu(false);else if(e.key==='Enter'&&$('#m').hidden){e.preventDefault();menu(true)}});
+$('#m').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;last=Date.now();keep();
+  if(b.dataset.t!==undefined){const m=+b.dataset.t;timer=m?{min:m,end:Date.now()+m*6e4}:null;store.set('timer',timer);info=0;flash=0;menu(false)}
+  else if(b.id==='day'){info=0;$('#m').hidden=true;run()}
+  else if(b.id==='pick')$('#f').click();
+  else if(b.id==='nopic'){store.set('logo',null);setLogo(null);menu(false)}
+  else if(b.dataset.w){wt=+b.dataset.w;store.set('w',wt);marks()}
+  else if(b.dataset.b){bright=+b.dataset.b;store.set('b',bright);marks()}else menu(false)});
+$('#f').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const u=URL.createObjectURL(f),i=new Image();i.onload=()=>{const k=Math.min(1,480/i.width,120/i.height),c=document.createElement('canvas');c.width=Math.max(1,Math.round(i.width*k));c.height=Math.max(1,Math.round(i.height*k));c.getContext('2d').drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(u);const d=c.toDataURL('image/png');store.set('logo',d);setLogo(d);menu(false)};i.onerror=()=>{URL.revokeObjectURL(u);$('#wl').textContent='この画像は読めませんでした。PNGかJPEGを選んでください。'};i.src=u});
+setLogo(store.get('logo'));
+document.addEventListener('visibilitychange',()=>{if(document.hidden){clearTimeout(tick);clearTimeout(back);play=0;scrub=false;ofs=0}else{last=Date.now();off=false;keep();go()}});
+addEventListener('resize',()=>{inset();go()});inset();
+if(timer&&timer.end<Date.now()){timer=null;store.set('timer',null)}
+info=Date.now()+7000;go();keep();
+if('serviceWorker'in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script></body></html>
