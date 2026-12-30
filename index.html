@@ -92,6 +92,8 @@ function draw(){
   if(cv.width!==Math.round(W*q)||cv.height!==Math.round(H*q)){cv.width=Math.round(W*q);cv.height=Math.round(H*q)}
   g.setTransform(1,0,0,1,0,0);g.fillStyle='#000';g.fillRect(0,0,cv.width,cv.height);if(off)return;
   const real=+now(),t=real+ofs,view=ofs!==0||play>0||scrub,on=view||info>Date.now(),B=on?1:bright,land=W>H,[sx,sy]=SH[Math.floor(real/18e4)%SH.length];g.setTransform(q,0,0,q,sx*q,sy*q);
+  if(timer&&timer.end<=Date.now()){timer=null;store.set('timer',null);flash=Date.now()+12e3}
+  if(!on&&(timer||flash>Date.now())){dial(W,H,land,B,real);return}
   const s=sun(t),mo=moon(t),c=tone(s),RS=riseSet(t);
   const rw=land?Math.min(W-90,1300):Math.min(W*1.24,900),x0=land?(W-rw)/2:W/2-rw*.535,base=Math.round(H*(land?.42:.31)),ky=rw/((L1-L0)*KM)*(land?4:7)/1000,vw=land?rw:Math.min(W-24,rw);
   const X=i=>x0+rw*i/(N-1),sky=Math.min(base-(land?24:72),vw*(land?.5:.66)),pos=p=>[W/2+vw*(land?.48:.45)*Math.cos(p.alt)*Math.sin(p.az),base-sky*Math.sin(p.alt)];
@@ -134,13 +136,37 @@ function draw(){
   else if(left!==null)row([[`あと ${Math.ceil((timer.end-Date.now())/6e4)}分`,c]],yt+(land?30:36),.9*B);
   else if(flash>Date.now())row([['時間です',c]],yt+(land?30:36),B);
   cv.setAttribute('aria-label',`${h}時${+mi}分`)}
+/* ---- タイマー中の大きな文字盤。一周がセットした時間で、残りの扇形が減っていく ---- */
+function dial(W,H,land,B,real){
+  const min=timer?timer.min:0,ms=timer?Math.max(0,timer.end-Date.now()):0,left=timer?Math.min(1,ms/(min*6e4)):0;
+  const R0=land?Math.min(H*.465,W*.28):Math.min(W*.47,H*.29),cx=W/2,cy=land?H/2:Math.max(insT+R0+16,H*.37),top=-Math.PI/2,c=tone(sun(real));
+  const at=(f,r)=>[cx+r*Math.cos(top+2*Math.PI*f),cy+r*Math.sin(top+2*Math.PI*f)];
+  g.lineCap='round';
+  g.fillStyle=col(SUN,.09*B);g.beginPath();g.arc(cx,cy,R0*.77,0,7);g.fill();
+  if(left>0){g.fillStyle=col(SUN,.92*B);g.beginPath();g.moveTo(cx,cy);g.arc(cx,cy,R0*.77,top,top+2*Math.PI*left);g.closePath();g.fill();
+    g.strokeStyle=col([255,240,230],B);g.lineWidth=Math.max(3,R0*.028);g.beginPath();g.moveTo(cx,cy);g.lineTo(...at(left,R0*.77));g.stroke()}
+  g.fillStyle=col([255,240,230],B);g.beginPath();g.arc(cx,cy,R0*.05,0,7);g.fill();
+  if(min){g.textAlign='center';g.textBaseline='middle';g.font=`600 ${Math.round(R0*.1)}px "Hiragino Maru Gothic ProN","BIZ UDPGothic",sans-serif`;
+    for(let m=0;m<min;m++){const f=m/min,big=m%5===0;g.strokeStyle=col(c,(big?.9:.4)*B);g.lineWidth=big?2.6:1.2;g.beginPath();g.moveTo(...at(f,R0*(big?.8:.82)));g.lineTo(...at(f,R0*.86));g.stroke();
+      if(big){g.fillStyle=col(c,.85*B);g.fillText(String(m||min),...at(f,R0*.94))}}}
+  g.textBaseline='alphabetic';
+  const d=new Date(real),clock=d.getHours()+':'+String(d.getMinutes()).padStart(2,'0'),sec=ms<=6e4,n=String(sec?Math.ceil(ms/1e3):Math.ceil(ms/6e4));
+  const text=(t,x,y,size,a)=>{g.font=`500 ${size}px "Hiragino Maru Gothic ProN","BIZ UDPGothic",sans-serif`;g.textAlign='center';g.fillStyle=col(c,a*B);g.fillText(t,x,y)};
+  const num=(t,x,y,cap)=>{g.fillStyle=g.strokeStyle=col(c,.96*B);digits(t,x,y,cap)};
+  const side=(W/2-R0),lx=Math.max(side/2,insL+60),rx=W-lx;
+  if(!timer){if(land)text('時間です',rx,cy+10,Math.min(34,side*.2),1);else text('時間です',cx,cy+R0+80,40,1)}
+  else if(land){const cap=Math.min(H*.3,side*.46);text('あと',rx,cy-cap*.72,18,.8);num(n,rx,cy+cap*.5,cap);text(sec?'秒':'分',rx,cy+cap*.5+32,20,.8)}
+  else{const cap=Math.min(H*.15,W*.3),y=cy+R0+cap+52;text('あと',cx,y-cap-16,18,.8);num(n,cx,y,cap);text(sec?'秒':'分',cx,y+34,20,.8)}
+  if(land){const cap=Math.min(38,side*.2);text('今',lx,cy-cap*.9,16,.6);num(clock,lx,cy+cap*.5,cap)}
+  else num(clock,cx,H-44,Math.min(40,H*.05));
+  cv.setAttribute('aria-label',timer?`タイマー 残り${n}${sec?'秒':'分'}`:'時間です')}
 function moonShape(x,y,r,p){ // 見上げたときの形。満ちていくときは右が光る
   g.save();g.translate(x,y);if(p>.5){g.scale(-1,1);p=1-p}const k=Math.cos(2*Math.PI*p);
   g.fillStyle='#23280c';g.beginPath();g.arc(0,0,r,0,7);g.fill();g.fillStyle=col(MOON,1);g.beginPath();g.arc(0,0,r,-Math.PI/2,Math.PI/2);g.ellipse(0,0,Math.abs(k)*r,r,0,Math.PI/2,-Math.PI/2,k>0);g.fill();g.restore()}
 
-/* ---- 描き直しは1分に1回（タイマー中は10秒に1回） ---- */
+/* ---- 描き直しは1分に1回（タイマー中は5秒に1回、最後の1分は1秒に1回） ---- */
 let tick=0;
-function next(){clearTimeout(tick);if(document.hidden||off||play||scrub||ofs)return;const n=Date.now();let w=6e4-n%6e4+30;if(timer)w=Math.min(w,1e4,Math.max(50,timer.end-n+20));if(info>n)w=Math.min(w,info-n+20);if(flash>n)w=Math.min(w,flash-n+20);
+function next(){clearTimeout(tick);if(document.hidden||off||play||scrub||ofs)return;const n=Date.now();let w=6e4-n%6e4+30;if(timer){const r=Math.max(0,timer.end-n);w=Math.min(w,r%(r>6e4?5e3:1e3)+20)}if(info>n)w=Math.min(w,info-n+20);if(flash>n)w=Math.min(w,flash-n+20);
   tick=setTimeout(()=>{if(Date.now()-last>4*36e5&&!timer){sleep();return}draw();next()},w)}
 const go=()=>{draw();next()};
 
@@ -181,6 +207,6 @@ setLogo(store.get('logo'));
 document.addEventListener('visibilitychange',()=>{if(document.hidden){clearTimeout(tick);clearTimeout(back);play=0;scrub=false;ofs=0}else{last=Date.now();off=false;keep();go()}});
 addEventListener('resize',()=>{inset();go()});inset();
 if(timer&&timer.end<Date.now()){timer=null;store.set('timer',null)}
-info=Date.now()+7000;go();keep();
+info=timer?0:Date.now()+7000;go();keep();
 if('serviceWorker'in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script></body></html>
