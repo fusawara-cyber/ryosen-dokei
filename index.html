@@ -68,10 +68,10 @@ function arc(n,f,t){const c=ARC[n];if(c&&t>=c.from&&t<=c.b)return c;const S=3e5,
   return ARC[n]={from:up?a:t,a:cut(a-S,a,true),b:cut(b-S,b,false),pts}}
 
 /* ---- 絵 ---- */
-const SUN=[255,148,112],MOON=[221,234,148];
+const SUN=[255,148,112],MOON=[221,234,148],NIGHT=[132,154,206];
 let ofs=0,play=0,scrub=false,back=0; // 時刻をずらして見る
 const mix=(a,b,k)=>a.map((v,i)=>v+(b[i]-v)*Math.max(0,Math.min(1,k)));
-const tone=s=>mix(MOON,SUN,(s.alt/D+6)/5); // 昼は太陽の色、夜は月の色
+const tone=(s,m)=>mix(mix(NIGHT,MOON,(m.alt/D+1.6)/2),SUN,(s.alt/D+6)/5); // 昼は太陽の色、月夜は月の色、どちらも出ていない夜は淡い紺
 /* ---- 丸い数字（高さ1、幅.56の線で描く） ---- */
 const P=(c,a)=>{const h=Math.PI/180;for(const q of a){const[k,...v]=q;if(k==='m')c.moveTo(...v);else if(k==='l')c.lineTo(...v);else if(k==='c')c.bezierCurveTo(...v);else if(k==='a')c.arc(v[0],v[1],v[2],v[3]*h,v[4]*h,!!v[5]);else c.closePath()}};
 const NUM=[[['m',0,.28],['a',.28,.28,.28,180,360],['l',.56,.72],['a',.28,.72,.28,0,180],['z']],[['m',.1,.2],['l',.34,0],['l',.34,1]],[['m',.01,.24],['a',.28,.28,.28,190,372],['c',.5,.52,.2,.76,0,1],['l',.56,1]],
@@ -94,7 +94,7 @@ function draw(){
   const real=+now(),t=real+ofs,view=ofs!==0||play>0||scrub,on=view||info>Date.now(),B=on?1:bright,land=W>H,[sx,sy]=SH[Math.floor(real/18e4)%SH.length];g.setTransform(q,0,0,q,sx*q,sy*q);
   if(timer&&timer.end<=Date.now()){timer=null;store.set('timer',null);flash=Date.now()+12e3}
   if(!on&&(timer||flash>Date.now())){dial(W,H,land,B,real);return}
-  const s=sun(t),mo=moon(t),c=tone(s),RS=riseSet(t);
+  const s=sun(t),mo=moon(t),c=tone(s,mo),RS=riseSet(t);
   const rw=land?Math.min(W-90,1300):Math.min(W*1.24,900),x0=land?(W-rw)/2:W/2-rw*.535,base=Math.round(H*(land?.42:.31)),ky=rw/((L1-L0)*KM)*(land?4:7)/1000,vw=land?rw:Math.min(W-24,rw);
   const X=i=>x0+rw*i/(N-1),sky=Math.min(base-(land?24:72),vw*(land?.5:.66)),pos=p=>[W/2+vw*(land?.48:.45)*Math.cos(p.alt)*Math.sin(p.az),base-sky*Math.sin(p.alt)];
   const path=a=>{g.beginPath();a.forEach((h,i)=>i?g.lineTo(X(i),base-h*ky):g.moveTo(X(i),base-h*ky))};
@@ -139,7 +139,7 @@ function draw(){
 /* ---- タイマー中の大きな文字盤。一周がセットした時間で、残りの扇形が減っていく ---- */
 function dial(W,H,land,B,real){
   const min=timer?timer.min:0,ms=timer?Math.max(0,timer.end-Date.now()):0,left=timer?Math.min(1,ms/(min*6e4)):0;
-  const R0=land?Math.min(H*.465,W*.28):Math.min(W*.47,H*.29),cx=W/2,cy=land?H/2:Math.max(insT+R0+16,H*.37),top=-Math.PI/2,c=tone(sun(real));
+  const R0=land?Math.min(H*.465,W*.28):Math.min(W*.47,H*.29),cx=W/2,cy=land?H/2:Math.max(insT+R0+16,H*.37),top=-Math.PI/2,c=tone(sun(real),moon(real));
   const at=(f,r)=>[cx+r*Math.cos(top+2*Math.PI*f),cy+r*Math.sin(top+2*Math.PI*f)];
   g.lineCap='round';
   g.fillStyle=col(SUN,.09*B);g.beginPath();g.arc(cx,cy,R0*.77,0,7);g.fill();
